@@ -1,10 +1,37 @@
 {
   "base_url": "http://localhost:8000",
-  "resource": "items",
+  "resource": "cars",
   "id_field": "id",
   "missing_id": "999999",
   "list_key": null,
-  "create": { "title": "Первая запись" },
-  "update": { "title": "Изменённая запись" },
-  "required_field": "title"
+  "create": { "brand": "Toyota", "plate": "A123BC777", "owner": "Иванов", "year": 2018 },
+  "update": { "year": 2020 },
+  "required_field": "brand",
+  "errors": [
+    { "body": { "brand": "" }, "field": "brand" },
+    { "body": { "plate": "" }, "field": "plate" },
+    { "body": { "owner": "" }, "field": "owner" },
+    { "body": { "year": -1 }, "field": "year" }
+  ],
+  "filter": { "param": "owner", "value": "Иванов", "other": "Петров" },
+
+  "text_field": "brand",
+  "search": { "param": "q", "field": "brand" },
+  "child": {
+    "resource": "repairs",
+    "create": { "description": "Замена масла", "cost": 3500 },
+    "parent_field": "car_id"
+  },
+  "rule": {
+    "description": "Статус ремонта меняется только по порядку: нельзя создать ремонт сразу в статусе 'готов'",
+    "parent": {},
+    "setup": [],
+    "violate": {
+      "method": "POST",
+      "path": "/api/cars/{id}/repairs",
+      "body": { "description": "Покраска", "cost": 9000, "status": "done" }
+    },
+    "expect_status": 409
+  },
+  "stats_path": "/api/cars/stats"
 }
