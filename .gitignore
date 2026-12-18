@@ -33,3 +33,8 @@ Thumbs.db
 # Базы
 *.db
 *.sqlite3
+
+.env
+*.db
+.venv/
+__pycache__/
