@@ -1,0 +1,12 @@
+.git
+.github
+.venv
+.env
+__pycache__
+*.pyc
+*.db
+tests
+reports
+notifier
+docs
+node_modules
