@@ -1,44 +1,229 @@
-# Запросы для демонстрации. В VS Code нужно расширение REST Client, в JetBrains IDE всё встроено.
-# Над каждым запросом появляется ссылка «Send Request».
-# items заменить на свой ресурс, тела на поля своей сущности.
-
 @base = http://localhost:8000
+@user = tester1
+@pass = secret123
+@other = tester2
 
-### Сервис жив?
+### ---------- Здоровье ----------
+
 GET {{base}}/health
 
-### Создать
-POST {{base}}/api/items
+### ---------- Лаба 3: пользователи ----------
+
+### Регистрация (201), ответ без пароля и хэша
+POST {{base}}/auth/register
 Content-Type: application/json
 
-{ "title": "Первая запись" }
+{ "username": "{{user}}", "password": "{{pass}}" }
 
-### Список
-GET {{base}}/api/items
-
-### Получить одну запись
-GET {{base}}/api/items/1
-
-### Изменить
-PATCH {{base}}/api/items/1
+### Повтор логина (409)
+POST {{base}}/auth/register
 Content-Type: application/json
 
-{ "title": "Изменённая запись" }
+{ "username": "{{user}}", "password": "{{pass}}" }
 
-### Удалить
-DELETE {{base}}/api/items/1
-
-### После удаления должен быть 404
-GET {{base}}/api/items/1
-
-### Сломанный JSON, должен быть 400
-POST {{base}}/api/items
+### Второй пользователь (для проверки 403)
+POST {{base}}/auth/register
 Content-Type: application/json
 
-{ "title":
+{ "username": "{{other}}", "password": "{{pass}}" }
 
-### Пустое обязательное поле, должен быть 400
-POST {{base}}/api/items
+### Попытка стать админом через регистрацию: поле role игнорируется, роль будет user
+POST {{base}}/auth/register
 Content-Type: application/json
 
-{ "title": "" }
+{ "username": "sneaky", "password": "{{pass}}", "role": "admin" }
+
+### Текущий пользователь, Basic Auth (200)
+GET {{base}}/auth/me
+Authorization: Basic {{user}} {{pass}}
+
+### Без авторизации (401)
+GET {{base}}/auth/me
+
+### Неверный пароль (401, без подсказки)
+GET {{base}}/auth/me
+Authorization: Basic {{user}} wrong-password
+
+### Вход, получение JWT (200)
+# @name login
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "username": "{{user}}", "password": "{{pass}}" }
+
+### Текущий пользователь по токену (200)
+GET {{base}}/auth/me
+Authorization: Bearer {{login.response.body.access_token}}
+
+### Подделанный токен (401)
+GET {{base}}/auth/me
+Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwiZXhwIjo5OTk5OTk5OTk5fQ.fake
+
+### ---------- Автомобили: чтение без входа, изменение только после входа ----------
+
+### Список доступен всем
+GET {{base}}/api/cars
+
+### Создание без авторизации (401)
+POST {{base}}/api/cars
+Content-Type: application/json
+
+{ "brand": "Toyota", "plate": "A123BC777", "owner": "Иванов", "year": 2018 }
+
+### Создание с Basic (201), owner_id ставит сервер
+POST {{base}}/api/cars
+Content-Type: application/json
+Authorization: Basic {{user}} {{pass}}
+
+{ "brand": "Toyota", "plate": "A123BC777", "owner": "Иванов", "year": 2018, "owner_id": 999 }
+
+### Создание с JWT (201)
+POST {{base}}/api/cars
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{ "brand": "Lada", "plate": "B456CD099", "owner": "Петров", "year": 2012 }
+
+### Свою запись менять можно (200)
+PATCH {{base}}/api/cars/1
+Content-Type: application/json
+Authorization: Basic {{user}} {{pass}}
+
+{ "year": 2020 }
+
+### Чужую запись менять нельзя (403)
+PATCH {{base}}/api/cars/1
+Content-Type: application/json
+Authorization: Basic {{other}} {{pass}}
+
+{ "year": 2021 }
+
+### Чужую запись удалять нельзя (403)
+DELETE {{base}}/api/cars/1
+Authorization: Basic {{other}} {{pass}}
+
+### Администратор может менять любые записи (200)
+PATCH {{base}}/api/cars/1
+Content-Type: application/json
+Authorization: Basic admin admin-test-pass
+
+{ "year": 2019 }
+
+### ---------- Ремонты (добавляет владелец автомобиля или админ) ----------
+
+### Создать ремонт (201)
+POST {{base}}/api/cars/1/repairs
+Content-Type: application/json
+Authorization: Basic {{user}} {{pass}}
+
+{ "description": "Замена масла", "cost": 3500 }
+
+### Чужому автомобилю ремонт добавить нельзя (403)
+POST {{base}}/api/cars/1/repairs
+Content-Type: application/json
+Authorization: Basic {{other}} {{pass}}
+
+{ "description": "Замена масла", "cost": 3500 }
+
+### Список ремонтов виден всем
+GET {{base}}/api/cars/1/repairs
+
+### Пропуск шага статуса (409)
+PATCH {{base}}/api/cars/1/repairs/1/status
+Content-Type: application/json
+Authorization: Basic {{user}} {{pass}}
+
+{ "status": "done" }
+
+### accepted -> in_progress (200)
+PATCH {{base}}/api/cars/1/repairs/1/status
+Content-Type: application/json
+Authorization: Basic {{user}} {{pass}}
+
+{ "status": "in_progress" }
+
+### in_progress -> done (200)
+PATCH {{base}}/api/cars/1/repairs/1/status
+Content-Type: application/json
+Authorization: Basic {{user}} {{pass}}
+
+{ "status": "done" }
+
+### Статистика (публичная)
+GET {{base}}/api/cars/stats
+
+### ---------- Из лабы 2 ----------
+
+### Поиск по марке без учёта регистра
+GET {{base}}/api/cars?q=toyo
+
+### SQL-инъекция сохраняется как обычный текст
+POST {{base}}/api/cars
+Content-Type: application/json
+Authorization: Basic {{user}} {{pass}}
+
+{ "brand": "'); DROP TABLE cars;--", "plate": "X001XX001", "owner": "Тест", "year": 2000 }
+
+### Ошибка валидации (400)
+POST {{base}}/api/cars
+Content-Type: application/json
+Authorization: Basic {{user}} {{pass}}
+
+{ "brand": "", "plate": "A123BC777", "owner": "Иванов", "year": 2018 }
+
+### ---------- Лаба 4: страница, cookie-сессия, CSRF, заголовки ----------
+
+### Страница отдаётся с Content-Security-Policy (смотрите заголовки ответа)
+GET {{base}}/
+
+### API-ответы содержат X-Content-Type-Options: nosniff
+GET {{base}}/api/cars
+
+### CORS: preflight от разрешённого сайта (в ответе Access-Control-Allow-Origin)
+OPTIONS {{base}}/api/cars
+Origin: http://localhost:5173
+Access-Control-Request-Method: POST
+Access-Control-Request-Headers: content-type,x-csrf-token
+
+### Вход через cookie: в ответе Set-Cookie с HttpOnly и SameSite, в теле csrf_token
+# @name session
+POST {{base}}/auth/session
+Content-Type: application/json
+
+{ "username": "{{user}}", "password": "{{pass}}" }
+
+### Текущая сессия по cookie (200)
+GET {{base}}/auth/session
+
+### Изменение по cookie с CSRF-токеном (201)
+POST {{base}}/api/cars
+Content-Type: application/json
+X-CSRF-Token: {{session.response.body.csrf_token}}
+
+{ "brand": "<img src=x onerror=alert(1)>", "plate": "XSS001", "owner": "<script>alert(2)</script>", "year": 2000 }
+
+### Изменение по cookie БЕЗ CSRF-токена (403)
+POST {{base}}/api/cars
+Content-Type: application/json
+
+{ "brand": "NoToken", "plate": "NT001", "owner": "Тест", "year": 2000 }
+
+### Запрос с чужого сайта: cookie уходит, но Origin чужой (403)
+POST {{base}}/api/cars
+Content-Type: application/json
+Origin: http://evil.example
+X-CSRF-Token: {{session.response.body.csrf_token}}
+
+{ "brand": "Evil", "plate": "EV001", "owner": "Тест", "year": 2000 }
+
+### Выход (204), cookie удаляется
+DELETE {{base}}/auth/session
+X-CSRF-Token: {{session.response.body.csrf_token}}
+
+### ---------- Лимит попыток входа ----------
+# Отправьте этот запрос 6 раз подряд: после 5 неудач придёт 429 с заголовком Retry-After
+
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "username": "{{other}}", "password": "wrong-password" }
